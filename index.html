@@ -965,6 +965,7 @@
         { id: "openai", name: "OpenAI", model: "gpt-4.1", url: "https://api.openai.com/v1" },
         { id: "anthropic", name: "Anthropic", model: "claude-sonnet-4", url: "https://api.anthropic.com/v1" },
         { id: "xai", name: "Grok / xAI", model: "grok-3", url: "https://api.x.ai/v1" },
+        { id: "arena", name: "Arena AI Router", model: "arena-auto", url: "https://api.arena.ai/v1" },
         { id: "ollama", name: "Ollama (Local)", model: "llama3.2", url: "Local Gateway" }
       ];
 
@@ -974,6 +975,7 @@
         { id: "creative", name: "Creative Director", active: true },
         { id: "developer", name: "Developer Agent", active: true },
         { id: "analyst", name: "Vision Analyst", active: true },
+        { id: "arena_agent", name: "Arena AI Router", active: true },
         { id: "kali", name: "Local Gateway", active: false }
       ];
 
@@ -1979,7 +1981,7 @@
       });
 
       if (!state.agents) {
-        state.agents = AGENTS.map(a => ({ ...a, role: a.id === "coordinator" ? "Synthesizes specialist outputs into one answer" : a.id === "researcher" ? "Finds ideas, facts, and structure" : a.id === "creative" ? "Crafts visual prompts, styles, and motion cues" : a.id === "developer" ? "Technical guidance and architecture" : a.id === "analyst" ? "Critiques lighting, framing, and balance" : "Authenticated local connection template" }));
+        state.agents = AGENTS.map(a => ({ ...a, role: a.id === "coordinator" ? "Synthesizes specialist outputs into one answer" : a.id === "researcher" ? "Finds ideas, facts, and structure" : a.id === "creative" ? "Crafts visual prompts, styles, and motion cues" : a.id === "developer" ? "Technical guidance and architecture" : a.id === "analyst" ? "Critiques lighting, framing, and balance" : a.id === "arena_agent" ? "Routes tasks via api.arena.ai/v1 (OpenAI-compatible)" : "Authenticated local connection template" }));
       }
 
       function syncAgentsUI() {
@@ -2223,6 +2225,34 @@ Check the Gallery → Christmas Special tab to see the preview images ready to a
       async function sendJarvisMessage(msg) {
         appendJarvisMsg("user", msg);
         setOrbState("thinking");
+        // Optional live Arena AI Router call (OpenAI-compatible: https://api.arena.ai/v1/chat/completions)
+        const arenaProf = (state.providers || []).find(p => p.id === "arena" && p.apiKey && p.apiKey.trim().length > 8);
+        if (arenaProf && state.activeProvider === "arena") {
+          try {
+            const base = (arenaProf.url || "https://api.arena.ai/v1").replace(/\/$/, "");
+            const resp = await fetch(`${base}/chat/completions`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${arenaProf.apiKey.trim()}`
+              },
+              body: JSON.stringify({
+                model: arenaProf.model || "arena-auto",
+                messages: [{ role: "user", content: msg }]
+              })
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              const replyText = data?.choices?.[0]?.message?.content;
+              if (replyText) {
+                appendJarvisMsg("jarvis", replyText, `Live Arena Router · ${data.model || arenaProf.model || "arena-auto"}`);
+                speakText(replyText.slice(0, 260));
+                if (!state.jarvisVoiceOn) setOrbState("idle");
+                return;
+              }
+            }
+          } catch (e) { /* fall back gracefully to local coordinator */ }
+        }
         // Optional live Gemini call if user entered their own Gemini API key in Settings
         const geminiProf = (state.providers || []).find(p => p.id === "gemini" && p.apiKey && p.apiKey.trim().length > 10);
         if (geminiProf && state.activeProvider === "gemini") {
